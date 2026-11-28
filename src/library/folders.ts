@@ -1,4 +1,4 @@
-import { cachedDriveToken, getDriveFileToken } from '../gdocs/google';
+import { cachedDriveToken, cachedFullDriveToken, getDriveFileToken, getDriveToken, getFullDriveToken } from '../gdocs/google';
 import type { Item } from '../store';
 import type { DriveFile } from './classify';
 import { driveError } from './drive';
@@ -10,7 +10,9 @@ import { driveError } from './drive';
  * folder in Drive, and opening it lists what is there.
  *
  * Writing uses Google's "drive.file" permission, which only reaches files and
- * folders this app has made itself, never the rest of the Drive.
+ * folders this app has made itself, never the rest of the Drive. A folder you
+ * already had can be put on the canvas too; the first time something is put
+ * into one of those, Google is asked for access to the whole Drive.
  */
 
 const API = 'https://www.googleapis.com/drive/v3/files';
@@ -32,19 +34,28 @@ export interface FolderRef {
   id: string;
   name: string;
 }
-const openers = new Set<(folder: FolderRef) => void>();
+const openers = new Set<(folder: FolderRef | null) => void>();
 /** Opens a folder in the Library panel. */
 export const openFolder = (folder: FolderRef) => openers.forEach((l) => l(folder));
-export function onOpenFolder(listener: (folder: FolderRef) => void) {
+/** Opens the Library panel at the top of the Drive. */
+export const openLibrary = () => openers.forEach((l) => l(null));
+export function onOpenFolder(listener: (folder: FolderRef | null) => void) {
   openers.add(listener);
   return () => void openers.delete(listener);
 }
 
 // --- Drive requests ------------------------------------------------------------
 
+/** A Drive error, remembering whether Google said "no access to that file" (as opposed to anything else). */
+async function failure(response: Response): Promise<Error & { noAccess?: boolean }> {
+  const err: Error & { noAccess?: boolean } = await driveError(response);
+  err.noAccess = response.status === 404 || (response.status === 403 && !/switched off/.test(err.message));
+  return err;
+}
+
 async function drive<T>(url: string, init: RequestInit, token: string): Promise<T> {
   const response = await fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
-  if (!response.ok) throw await driveError(response);
+  if (!response.ok) throw await failure(response);
   return (await response.json()) as T;
 }
 
@@ -98,7 +109,19 @@ export async function createFolder(name: string): Promise<string> {
  * one of its own types (plain text into a Google Doc).
  */
 export async function uploadToFolder(folderId: string, blob: Blob, name: string, convertTo?: string): Promise<void> {
-  const token = await getDriveFileToken();
+  const full = cachedFullDriveToken();
+  try {
+    await upload(full ?? (await getDriveFileToken()), folderId, blob, name, convertTo);
+  } catch (err) {
+    // A folder Mind Palace did not make (one you already had) is out of reach
+    // of the narrow permission: ask once for access to the whole Drive, and retry.
+    if (full || !(err as { noAccess?: boolean }).noAccess) throw err;
+    await upload(await getFullDriveToken(), folderId, blob, name, convertTo);
+  }
+  changed.forEach((l) => l(folderId));
+}
+
+async function upload(token: string, folderId: string, blob: Blob, name: string, convertTo?: string): Promise<void> {
   const type = blob.type || 'application/octet-stream';
   const meta = JSON.stringify({ name, parents: [folderId], ...(convertTo ? { mimeType: convertTo } : {}) });
   if (blob.size <= SIMPLE_LIMIT) {
@@ -115,13 +138,34 @@ export async function uploadToFolder(folderId: string, blob: Blob, name: string,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': type },
       body: meta,
     });
-    if (!start.ok) throw await driveError(start);
+    if (!start.ok) throw await failure(start);
     const session = start.headers.get('Location');
     if (!session) throw new Error('Google did not accept the upload. Try a smaller file.');
     const put = await fetch(session, { method: 'PUT', headers: { 'Content-Type': type }, body: blob });
-    if (!put.ok) throw await driveError(put);
+    if (!put.ok) throw await failure(put);
   }
-  changed.forEach((l) => l(folderId));
+}
+
+/**
+ * Folders already in Google Drive, most recently changed first, for putting
+ * one on the canvas instead of making a new one. Mind Palace's own come first.
+ */
+export async function listFolders(search = ''): Promise<Array<DriveFile & { ours: boolean }>> {
+  const token = await getDriveToken();
+  const terms = [`mimeType = '${FOLDER_TYPE}'`, 'trashed = false'];
+  const words = search.trim().replace(/['\\]/g, '');
+  if (words) terms.push(`name contains '${words}'`);
+  const params = new URLSearchParams({
+    q: terms.join(' and '),
+    orderBy: 'modifiedTime desc',
+    fields: 'files(id,name,mimeType,appProperties)',
+    pageSize: '40',
+  });
+  const result = await drive<{ files: Array<DriveFile & { appProperties?: Record<string, string> }> }>(`${API}?${params}`, {}, token);
+  const listed = result.files
+    .filter((f) => f.appProperties?.mindPalace !== 'root')
+    .map((f) => ({ ...f, ours: f.appProperties?.mindPalace === 'folder' }));
+  return [...listed.filter((f) => f.ours), ...listed.filter((f) => !f.ours)];
 }
 
 /**

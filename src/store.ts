@@ -10,7 +10,7 @@ import { newId } from './id';
  * copy to the sync server so changes travel between devices.
  */
 
-export type ItemType = 'text' | 'image' | 'layout' | 'embed' | 'pdf' | 'video' | 'link' | 'model' | 'folder';
+export type ItemType = 'text' | 'image' | 'layout' | 'embed' | 'pdf' | 'video' | 'link' | 'model' | 'folder' | 'browser';
 
 export interface Item {
   id: string;

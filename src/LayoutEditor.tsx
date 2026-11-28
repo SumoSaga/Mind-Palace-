@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { DragEvent } from 'react';
+import { carriesThings, downloadAddress, droppedAddresses, PageAddress } from './dropped';
 import { uploadFile } from './files';
+import { showNotice } from './notice';
 import { ItemMenu } from './ItemMenu';
 import { Library } from './library/Library';
 import type { DriveFile } from './library/classify';
@@ -495,6 +498,46 @@ export function LayoutEditor({ layoutId, onClose }: Props) {
     setSelected(addItem({ type: 'image', location: pageLocation(page.id), src, ...box }));
   }
 
+  /**
+   * Pictures dropped on a page: from the computer, or dragged out of a web page
+   * (the browser window, or another browser). Placed where they were dropped.
+   */
+  async function onPageDrop(e: DragEvent) {
+    e.preventDefault();
+    // Read what was dropped now: it is gone once this event is over.
+    const files = Array.from(e.dataTransfer.files);
+    const addresses = files.length ? [] : droppedAddresses(e.dataTransfer);
+    const hit = pageAt(e.clientX, e.clientY);
+    const page = hit?.page ?? current?.page;
+    if (!layout || !page) return;
+    if (addresses.length) showNotice('Bringing it in…');
+    for (const address of addresses) {
+      try {
+        files.push(await downloadAddress(address));
+      } catch (err) {
+        showNotice(
+          err instanceof PageAddress ? 'Only pictures can go on a page. That was a link to a web page.' : `Could not bring that in: ${err instanceof Error ? err.message : String(err)}`,
+          true,
+        );
+      }
+    }
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) {
+        showNotice(`${file.name} is not a picture, so it cannot go on a page.`, true);
+        continue;
+      }
+      try {
+        const [size, src] = await Promise.all([imageSize(file), uploadFile(file, file.type)]);
+        let box = fit(size.w * PT_PER_PX, size.h * PT_PER_PX);
+        if (hit) box = { ...box, x: hit.pt.x - box.w / 2, y: hit.pt.y - box.h / 2 };
+        setCurrentPageId(page.id);
+        setSelected(addItem({ type: 'image', location: pageLocation(page.id), src, ...box }));
+      } catch (err) {
+        showNotice(`Could not add ${file.name}: ${err instanceof Error ? err.message : String(err)}`, true);
+      }
+    }
+  }
+
   useEditingKeys({
     active: !refining && !docDialog && !suggesting && !dataOpen && !setupOpen,
     onDelete: deleteSelected,
@@ -746,6 +789,10 @@ export function LayoutEditor({ layoutId, onClose }: Props) {
           className="desk"
           style={surfaceStyle}
           {...handlers}
+          onDragOver={(e) => {
+            if (carriesThings(e.dataTransfer)) e.preventDefault();
+          }}
+          onDrop={(e) => void onPageDrop(e)}
           onContextMenu={(e) => {
             const el = e.target as HTMLElement;
             if (el.closest('.item, button, input, select')) return;

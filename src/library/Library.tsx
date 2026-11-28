@@ -14,6 +14,7 @@ const TABS: Array<{ id: LibraryTab; label: string }> = [
 ];
 
 const HOLD_MS = 220;
+const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
 interface Props {
   /** Where a clicked file goes: 'desk', or this device's id when its Stage is showing. */
@@ -32,7 +33,7 @@ interface Props {
 }
 
 /** Shows text with any web address in it as a link. */
-function Linked({ text }: { text: string }) {
+export function Linked({ text }: { text: string }) {
   const parts = text.split(/(https:\/\/\S+)/);
   return (
     <>
@@ -109,7 +110,8 @@ export function Library({ defaultLocation = 'desk', startFolder, onPick, hint, c
   }, [connected, load]);
 
   async function add(file: DriveFile, location: string, drop: { x: number; y: number } | null = null) {
-    if (driveKind(file) === 'folder') {
+    // A folder clicked opens it here; a folder dragged out becomes a folder card where it lands.
+    if (driveKind(file) === 'folder' && (!drop || onPick)) {
       setTab('drive');
       setSearch('');
       setQuery('');
@@ -274,6 +276,19 @@ export function Library({ defaultLocation = 'desk', startFolder, onPick, hint, c
                   {p.name}
                 </button>
               ))}
+              {path.length > 1 && !onPick && (
+                <button
+                  className="lib-place-folder"
+                  disabled={adding.has(folderId)}
+                  title="Put this folder on the canvas as a card. Drop things on the card to save them into this folder."
+                  onClick={() => {
+                    const here = path[path.length - 1];
+                    void add({ id: here.id, name: here.name, mimeType: FOLDER_MIME }, defaultLocation, { x: 0, y: 0 });
+                  }}
+                >
+                  {adding.has(folderId) ? 'Adding…' : 'Put on canvas'}
+                </button>
+              )}
             </div>
           )}
           {hint && <p className="lib-small">{hint}</p>}
@@ -291,7 +306,11 @@ export function Library({ defaultLocation = 'desk', startFolder, onPick, hint, c
                   className={`lib-tile${adding.has(file.id) ? ' busy' : ''}`}
                   onPointerDown={(e) => onTilePointerDown(e, file)}
                   onContextMenu={(e) => e.preventDefault()}
-                  title={kind === 'folder' ? `Open the folder ${file.name}` : `Click to add ${file.name}, or drag it out`}
+                  title={
+                    kind === 'folder'
+                      ? `Click to open ${file.name}, or drag it out to put the folder on the canvas`
+                      : `Click to add ${file.name}, or drag it out`
+                  }
                 >
                   <span className={`lib-thumb lib-${kind}`}>{picture(file)}</span>
                   <span className="lib-name">{file.name}</span>

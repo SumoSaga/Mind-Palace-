@@ -5,7 +5,9 @@ import { fileKind, uploadFile } from './files';
 import { readImage } from './hooks';
 import { ItemMenu } from './ItemMenu';
 import type { MenuOption } from './ItemMenu';
-import { createFolder } from './library/folders';
+import { addBrowserAt } from './dropped';
+import { Linked } from './library/Library';
+import { createFolder, listFolders, openLibrary } from './library/folders';
 import { addItem, addLayout, sendItem } from './store';
 
 type Point = { x: number; y: number };
@@ -53,6 +55,10 @@ export function AddBar({ location: where, place, onAdded, onOpenLayout, request,
   const [folderName, setFolderName] = useState('');
   const [folderBusy, setFolderBusy] = useState(false);
   const [folderError, setFolderError] = useState<string | null>(null);
+  /** Folders already in Drive, once asked for, to put one on the surface instead of making a new one. */
+  const [existing, setExisting] = useState<Array<{ id: string; name: string; ours: boolean }> | null>(null);
+  const [existingSearch, setExistingSearch] = useState('');
+  const [existingBusy, setExistingBusy] = useState(false);
   const [uploading, setUploading] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const open = request ?? menu;
@@ -124,6 +130,27 @@ export function AddBar({ location: where, place, onAdded, onOpenLayout, request,
     }
   }
 
+  async function findFolders(search: string) {
+    setExistingBusy(true);
+    setFolderError(null);
+    try {
+      setExisting(await listFolders(search));
+    } catch (err) {
+      setFolderError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExistingBusy(false);
+    }
+  }
+
+  /** Puts a folder that is already in Drive on the surface as a card. */
+  function placeFolder(folder: { id: string; name: string }) {
+    const at = target.current;
+    add({ type: 'folder', driveId: folder.id, label: folder.name, x: at.x - 110, y: at.y - 95, w: 220, h: 190 });
+    setNaming(false);
+    setExisting(null);
+    setExistingSearch('');
+  }
+
   async function addFolder() {
     const name = folderName.trim();
     if (!name || folderBusy) return;
@@ -166,7 +193,9 @@ export function AddBar({ location: where, place, onAdded, onOpenLayout, request,
         onOpenLayout(layoutId);
       },
     },
-    { label: 'Google Drive folder', divider: true, onSelect: () => setNaming(true) },
+    { label: 'Browser window', onSelect: () => addBrowserAt(where, target.current, '', onAdded) },
+    { label: 'Google Drive folder: new or existing', divider: true, onSelect: () => setNaming(true) },
+    { label: 'From Google Drive…', onSelect: () => openLibrary() },
     ...extra,
   ];
 
@@ -226,13 +255,13 @@ export function AddBar({ location: where, place, onAdded, onOpenLayout, request,
             <form
               className="modal"
               role="dialog"
-              aria-label="New Google Drive folder"
+              aria-label="Google Drive folder"
               onSubmit={(e) => {
                 e.preventDefault();
                 void addFolder();
               }}
             >
-              <h2>New Google Drive folder</h2>
+              <h2>Google Drive folder</h2>
               {!local() ? (
                 <p className="error">
                   Google only allows sign-in on the computer running Mind Palace, at localhost. Make the folder there,
@@ -250,19 +279,61 @@ export function AddBar({ location: where, place, onAdded, onOpenLayout, request,
                     makes, not the rest of your Drive.
                   </p>
                   <label className="field">
-                    Folder name
+                    New folder name
                     <input autoFocus value={folderName} placeholder="Character art" onChange={(e) => setFolderName(e.target.value)} />
                   </label>
+                  <div className="existing-folders">
+                    <h3>Or use a folder you already have</h3>
+                    {existing === null ? (
+                      <button type="button" disabled={existingBusy} onClick={() => void findFolders('')}>
+                        {existingBusy ? 'Looking in your Drive…' : 'Show my Drive folders'}
+                      </button>
+                    ) : (
+                      <>
+                        <input
+                          type="search"
+                          value={existingSearch}
+                          placeholder="Search folders by name"
+                          aria-label="Search your Drive folders by name"
+                          onChange={(e) => setExistingSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void findFolders(existingSearch);
+                            }
+                          }}
+                        />
+                        <ul className="folder-list">
+                          {existing.map((f) => (
+                            <li key={f.id}>
+                              <button type="button" onClick={() => placeFolder(f)}>
+                                📁 {f.name}
+                                {f.ours && <span className="folder-ours">Mind Palace</span>}
+                              </button>
+                            </li>
+                          ))}
+                          {!existing.length && <li className="lib-small">{existingBusy ? 'Looking…' : 'No folders found.'}</li>}
+                        </ul>
+                        <p className="lib-small">
+                          Putting things into a folder Mind Palace did not make asks Google once for access to your whole Drive.
+                        </p>
+                      </>
+                    )}
+                  </div>
                 </>
               )}
-              {folderError && <p className="error wrap">{folderError}</p>}
+              {folderError && (
+                <p className="error wrap">
+                  <Linked text={folderError} />
+                </p>
+              )}
               <div className="modal-actions">
                 <button type="button" onClick={() => setNaming(false)}>
                   Cancel
                 </button>
                 {local() && (
                   <button type="submit" className="primary" disabled={!folderName.trim() || folderBusy}>
-                    {folderBusy ? 'Making the folder…' : 'Make folder'}
+                    {folderBusy ? 'Making the folder…' : 'Make new folder'}
                   </button>
                 )}
               </div>

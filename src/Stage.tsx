@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { AddBar, onEmptySurface } from './AddBar';
 import type { AddMenuRequest } from './AddBar';
+import { addDropped, carriesThings } from './dropped';
 import { usePanZoom } from './hooks';
 import { ItemMenu } from './ItemMenu';
 import type { MenuOption } from './ItemMenu';
@@ -18,6 +19,7 @@ function label(item: Item): string {
   if (item.type === 'pdf' || item.type === 'video') return item.label ?? (item.type === 'pdf' ? 'PDF' : 'Video');
   if (item.type === 'model') return item.label ?? '3D model';
   if (item.type === 'folder') return item.label ?? 'Folder';
+  if (item.type === 'browser') return item.label ?? 'Browser';
   const text = (item.text ?? '').trim().replace(/\s+/g, ' ');
   return text ? (text.length > 28 ? `${text.slice(0, 28)}…` : text) : 'Text';
 }
@@ -97,7 +99,8 @@ export function Stage({
   const full = items.find((it) => it.id === fullId);
   // A video or live page goes full screen by growing in place, not by being
   // loaded a second time, so it carries on playing from where it was.
-  const fullInPlace = !!full && (full.type === 'embed' || full.type === 'video' || full.type === 'model');
+  const fullInPlace =
+    !!full && (full.type === 'embed' || full.type === 'video' || full.type === 'model' || full.type === 'browser');
   const [windowSize, setWindowSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   useEffect(() => {
     const onResize = () => setWindowSize({ w: window.innerWidth, h: window.innerHeight });
@@ -186,6 +189,14 @@ export function Stage({
         className="desk"
         style={surfaceStyle}
         {...handlers}
+        onDragOver={(e) => {
+          if (carriesThings(e.dataTransfer)) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          // Files from the computer, or pictures and links dragged out of a web page.
+          e.preventDefault();
+          void addDropped(e.dataTransfer, thisDevice.id, toWorld(e.clientX, e.clientY), setSelected);
+        }}
         onContextMenu={(e) => {
           // Right-click on empty space: the add menu, placing things where it was clicked.
           if (!onEmptySurface(e.target)) return;

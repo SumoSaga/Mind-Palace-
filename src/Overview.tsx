@@ -19,6 +19,7 @@ const TYPE_WORD: Record<Item['type'], string> = {
   link: 'Link',
   model: '3D model',
   folder: 'Drive folder',
+  browser: 'Browser',
 };
 
 function titleOf(item: Item, layouts: Layout[]): string {

@@ -94,9 +94,37 @@ export function isDriveConnected(): boolean {
 const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const getDriveFileToken = () => getToken(DRIVE_FILE_SCOPE);
 
+/**
+ * Access to the whole Drive, asked for only when something is put into a
+ * folder Mind Palace did not make itself (one you already had), since the
+ * narrower permission above cannot reach those.
+ */
+const FULL_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+export const getFullDriveToken = () => getToken(FULL_DRIVE_SCOPE);
+/** The whole-Drive token, if it has already been granted in this session. */
+export function cachedFullDriveToken(): string | null {
+  const cached = tokens.get(FULL_DRIVE_SCOPE);
+  return cached && cached.expires > Date.now() + 60_000 ? cached.value : null;
+}
+
+/** Whether Mind Palace may already save into Drive in this session, without a sign-in window. */
+export function canWriteDrive(): boolean {
+  return [DRIVE_FILE_SCOPE, FULL_DRIVE_SCOPE].some((scope) => {
+    const cached = tokens.get(scope);
+    return !!cached && cached.expires > Date.now() + 60_000;
+  });
+}
+
+/**
+ * The browser would not open Google's sign-in window, because it was not
+ * opened straight from a click (after a drop, for instance). A click on a
+ * button that asks again will work.
+ */
+export class SignInBlocked extends Error {}
+
 /** A Drive token already granted in this session, if any, so nothing needs a sign-in window. */
 export function cachedDriveToken(): string | null {
-  for (const scope of [DRIVE_SCOPE, DRIVE_FILE_SCOPE]) {
+  for (const scope of [DRIVE_SCOPE, FULL_DRIVE_SCOPE, DRIVE_FILE_SCOPE]) {
     const cached = tokens.get(scope);
     if (cached && cached.expires > Date.now() + 60_000) return cached.value;
   }
@@ -107,6 +135,7 @@ export function cachedDriveToken(): string | null {
 export const forgetDriveToken = () => {
   tokens.delete(DRIVE_SCOPE);
   tokens.delete(DRIVE_FILE_SCOPE);
+  tokens.delete(FULL_DRIVE_SCOPE);
 };
 
 /** Returns an access token for a scope, opening Google's sign-in window if one is needed. */
@@ -135,13 +164,9 @@ async function getToken(scope: string): Promise<string> {
       },
       error_callback: (error) =>
         reject(
-          new Error(
-            error.type === 'popup_closed'
-              ? 'The Google sign-in window was closed.'
-              : error.type === 'popup_failed_to_open'
-                ? 'The browser blocked the Google sign-in window. Allow pop-ups for this page and try again.'
-                : error.message || 'Google sign-in did not complete.',
-          ),
+          error.type === 'popup_failed_to_open'
+            ? new SignInBlocked('The browser blocked the Google sign-in window. Allow pop-ups for this page and try again.')
+            : new Error(error.type === 'popup_closed' ? 'The Google sign-in window was closed.' : error.message || 'Google sign-in did not complete.'),
         ),
     });
     client.requestAccessToken();

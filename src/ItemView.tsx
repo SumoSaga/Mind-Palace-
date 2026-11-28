@@ -11,6 +11,8 @@ import { canGoInFolder, putItemInFolder } from './library/folders';
 import { showNotice } from './notice';
 import { PdfView } from './PdfView';
 import type { Point } from './hooks';
+import { BrowserView } from './BrowserView';
+import { SignInBlocked } from './gdocs/google';
 import { bringToFront, removeItem, sendItem, updateItem } from './store';
 import type { Item, Layout } from './store';
 
@@ -155,7 +157,8 @@ export function ItemView({
   const [editing, setEditing] = useState(false);
   const busy = useBgStatus(item.id);
   /** A window: a live page, video or PDF, with a title bar to move it by. */
-  const framed = item.type === 'embed' || item.type === 'pdf' || item.type === 'video' || item.type === 'model';
+  const framed =
+    item.type === 'embed' || item.type === 'pdf' || item.type === 'video' || item.type === 'model' || item.type === 'browser';
   const ownText = item.type === 'text' && !flow ? (item.text ?? '') : null;
   const ownHtml = useMemo(
     () => (ownText === null ? '' : renderAll(record ? fillTemplate(ownText, record) : ownText)),
@@ -360,7 +363,14 @@ export function ItemView({
             removeItem(moved.id);
             showNotice(`Saved into ${name} in Google Drive.`);
           })
-          .catch((err: unknown) => showNotice(`Not saved: ${err instanceof Error ? err.message : String(err)}`, true));
+          .catch((err: unknown) =>
+            showNotice(
+              err instanceof SignInBlocked
+                ? 'Google needs your permission to save there. Drag it onto the folder again and allow it in the window that opens.'
+                : `Not saved: ${err instanceof Error ? err.message : String(err)}`,
+              true,
+            ),
+          );
         return;
       }
       // A quick tap on the arrange cover means "I am done arranging": the
@@ -527,7 +537,7 @@ export function ItemView({
               ⠿
             </span>
             <span className="embed-title">{item.label ?? 'Link'}</span>
-            {item.type === 'embed' && (
+            {(item.type === 'embed' || (item.type === 'browser' && item.url)) && (
               <button
                 className="embed-open"
                 onPointerDown={(e) => e.stopPropagation()}
@@ -575,6 +585,7 @@ export function ItemView({
               allowFullScreen
             />
           )}
+          {item.type === 'browser' && <BrowserView item={item} />}
           {item.type === 'video' && <video src={item.url} controls preload="metadata" playsInline />}
           {item.type === 'pdf' && item.url && <PdfView url={item.url} />}
           {item.type === 'model' && item.url && <ModelView url={item.url} name={item.label ?? ''} />}

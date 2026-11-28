@@ -3,6 +3,7 @@ import type { CSSProperties, DragEvent } from 'react';
 import { BackgroundButtons } from './bg/removeBackground';
 import { AddBar, onEmptySurface } from './AddBar';
 import type { AddMenuRequest } from './AddBar';
+import { addDropped, carriesThings } from './dropped';
 import { fileKind, uploadFile } from './files';
 import { readImage, useEditingKeys, usePanZoom } from './hooks';
 import type { Point } from './hooks';
@@ -108,9 +109,9 @@ export function Desk({ active, selected, setSelected, onOpenLayout, onClose }: P
   });
 
   function onDrop(e: DragEvent) {
+    // Files from the computer, or pictures and links dragged out of a web page.
     e.preventDefault();
-    const files = Array.from(e.dataTransfer.files);
-    if (files.length) void addImages(files, toWorld(e.clientX, e.clientY));
+    void addDropped(e.dataTransfer, 'desk', toWorld(e.clientX, e.clientY), setSelected);
   }
 
   const grid = 24 * view.k;
@@ -126,7 +127,9 @@ export function Desk({ active, selected, setSelected, onOpenLayout, onClose }: P
         className="desk"
         style={deskStyle}
         {...handlers}
-        onDragOver={(e) => e.preventDefault()}
+        onDragOver={(e) => {
+          if (carriesThings(e.dataTransfer)) e.preventDefault();
+        }}
         onDrop={onDrop}
         onContextMenu={(e) => {
           // Right-click on empty space: the add menu, placing things where it was clicked.

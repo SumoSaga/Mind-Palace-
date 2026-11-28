@@ -39,7 +39,7 @@ export function isPrivateAddress(address) {
   return true;
 }
 
-async function assertPublic(url) {
+export async function assertPublic(url) {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new LinkError('Only web links can be added.');
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const addresses = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true }).catch(() => [])).map((a) => a.address);

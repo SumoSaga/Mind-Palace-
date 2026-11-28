@@ -97,8 +97,11 @@ export async function addFromDrive(file: DriveFile, location: string, at: { x: n
   const google = googleEditUrl(file);
   if (google) return addItem({ type: 'embed', url: google.url, label: file.name, ...place(760, 560) });
 
+  // A folder becomes a folder card: open it to see inside, drop things on it to save them there.
+  if (kind === 'folder') return addItem({ type: 'folder', driveId: file.id, label: file.name, ...place(220, 190) });
+
   const tooBig = Number(file.size ?? 0) > MAX_COPY_BYTES;
-  if (kind === 'other' || kind === 'folder' || tooBig) {
+  if (kind === 'other' || tooBig) {
     return addItem({
       type: 'link',
       url: file.webViewLink ?? `https://drive.google.com/file/d/${file.id}/view`,

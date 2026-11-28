@@ -14,6 +14,7 @@ import { WebSocketServer } from 'ws';
 import { configProblems, cookieHeader, makeSession, readConfig, readSession, verifyGoogleToken } from './auth.mjs';
 import { AiError, aiAvailable, rankLayouts } from './ai.mjs';
 import { handleFiles, storeBytes } from './files.mjs';
+import { browse, downloadFile, problemPage } from './browse.mjs';
 import { checkLink, fetchGoogleImage, LinkError } from './link.mjs';
 import { createPairing, isLocalRequest, lanAddresses, remoteAddressOf } from './pairing.mjs';
 import { createRooms, validRoomName } from './rooms.mjs';
@@ -144,6 +145,17 @@ async function handleLink(req, res, pathname) {
   if (!sameOrigin(req)) return json(res, 403, { error: 'Not allowed from another site.' });
   try {
     const { url } = await readJson(req, 8 * 1024);
+    if (pathname === '/link/download') {
+      // Something dragged in from a web page: handed straight back, for the page to keep or put in Drive.
+      const file = await downloadFile(url);
+      res.writeHead(200, {
+        'Content-Type': file.type,
+        'Content-Length': file.bytes.length,
+        'X-File-Name': encodeURIComponent(file.name),
+        'Cache-Control': 'no-store',
+      });
+      return res.end(file.bytes);
+    }
     if (pathname === '/link/image') {
       // Copies a picture out of a Google Doc into the file store.
       const { type, bytes } = await fetchGoogleImage(url);
@@ -151,8 +163,36 @@ async function handleLink(req, res, pathname) {
     }
     return json(res, 200, await checkLink(url));
   } catch (err) {
-    if (err instanceof LinkError) return json(res, 422, { error: err.message });
+    if (err instanceof LinkError) return json(res, 422, { error: err.message, page: !!err.page });
     return json(res, 400, { error: 'That did not look like a web address.' });
+  }
+}
+
+/**
+ * A web page for the browser window on the canvas, fetched here because the
+ * site will not be shown inside another page; see browse.mjs. The page is
+ * always sandboxed: it runs in an empty origin of its own, apart from Mind Palace.
+ */
+async function handleBrowse(req, res) {
+  const headers = {
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox',
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+  };
+  const address = new URL(req.url ?? '/', 'http://localhost').searchParams.get('url') ?? '';
+  const problem = (message) => {
+    res.writeHead(200, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(problemPage(message, address));
+  };
+  if (req.method !== 'GET') return json(res, 404, { error: 'Not found' });
+  if (!userOf(req)) return problem('Connect this device to Mind Palace first.');
+  try {
+    const page = await browse(address, req.headers['accept-language']);
+    res.writeHead(200, { ...headers, 'Content-Type': page.type });
+    res.end(page.body);
+  } catch (err) {
+    problem(err instanceof LinkError ? err.message : 'That page could not be shown.');
   }
 }
 
@@ -178,7 +218,8 @@ const server = http.createServer((req, res) => {
   let work;
   if (pathname.startsWith('/auth/')) work = handleAuth(req, res, pathname);
   else if (pathname === '/pair' || pathname.startsWith('/pair/')) work = handlePair(req, res, pathname);
-  else if (pathname === '/link/check' || pathname === '/link/image') work = handleLink(req, res, pathname);
+  else if (pathname === '/link/check' || pathname === '/link/image' || pathname === '/link/download') work = handleLink(req, res, pathname);
+  else if (pathname === '/browse') work = handleBrowse(req, res);
   else if (pathname.startsWith('/ai/')) work = handleAi(req, res, pathname);
   else if (pathname === '/files' || pathname.startsWith('/files/')) {
     if (!userOf(req)) work = Promise.resolve(json(res, 401, { error: 'Sign in first.' }));

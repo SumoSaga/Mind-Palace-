@@ -40,6 +40,7 @@ export default defineConfig({
       '/pair': toServer(), // connecting a new device
       '/ai': toServer(), // optional Claude features
       '/link': toServer(), // checking a web address before adding it
+      '/browse': toServer(), // pages for the browser window on the canvas
       '/sync': toServer({
         target: 'ws://localhost:1234',
         ws: true,
