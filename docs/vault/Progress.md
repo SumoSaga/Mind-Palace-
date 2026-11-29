@@ -29,5 +29,5 @@ Update this at the end of every work session that changes the code. Newest entri
 - No way to disconnect a single device.
 
 ## Log
-- 2026-11-29: Decision 0016, vault copy in the repo at `docs/vault/`. Pull request opened with CLAUDE.md and the copy.
+- 2026-11-29: Decision 0016, vault copy in the repo at `docs/vault/`. Pull request #1 opened with CLAUDE.md and the copy: https://github.com/SumoSaga/Mind-Palace-/pull/1
 - 2026-11-29: Vault brought up to date with the repo. Decisions 0003 to 0015 recorded. CLAUDE.md drafted (`Drafts/CLAUDE.md`).
