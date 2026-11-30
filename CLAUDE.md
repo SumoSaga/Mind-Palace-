@@ -6,8 +6,8 @@ A workspace that spans Hayden's devices (PC, laptop, phone, tablet, TV). Documen
 
 - **The MP Obsidian vault is the source of truth** for every decision, change and piece of progress: `C:\Users\htuck\My Drive\Software Design\Mind Palace\MP Vault`.
 - **Before any design decision or design discussion,** read `Home.md`, `Progress.md`, `Decision Log.md` and `Open Questions.md` there.
-- **If you can't reach Hayden's PC,** read the read-only copy in `docs/vault/` instead. Never edit that copy. Put new decisions in your reply or in the PR description, so they can be written into the vault later.
-- **After changing the vault,** refresh `docs/vault/` in the same piece of work: copy every note except `.obsidian/`.
+- **If you can't reach Hayden's PC,** read the read-only copy in the private repo [`SumoSaga/Softwre-Vults`](https://github.com/SumoSaga/Softwre-Vults), folder `Mind Palace/`. Never edit that copy. Put new decisions in your reply or in the PR description, so they can be written into the vault later.
+- **After changing the vault,** refresh `Softwre-Vults/Mind Palace/` in the same piece of work: copy every note except `.obsidian/`, then commit and push. Never put vault notes in this repo; it is public.
 - **When Hayden confirms a decision,** add a note in `Decisions/` (from `Templates/Decision.md`), add a row to `Decision Log.md`, and update `Open Questions.md`.
 - **At the end of any session that changes code,** update `Progress.md` with what was built, what's next, and the state of the v1 finish line.
 - `SPEC.md` in this repo is the 2026-11-26 spec, and the vault imports it as notes 0004 to 0012. If the two disagree, the vault wins. Tell Hayden so `SPEC.md` can be updated.
